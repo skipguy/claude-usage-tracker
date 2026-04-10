@@ -1,67 +1,54 @@
 #!/bin/bash
-# Claude Usage Tracker for Linux — Installer
+# Claude Usage Tracker — installer
 
 set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-INSTALL_DIR="$HOME/.local/bin"
+BIN="$HOME/.local/bin"
 
-echo "=== Claude Usage Tracker — Installer ==="
-echo
+echo "Claude Usage Tracker — installing..."
 
-# ── Find a usable Python 3.9+ ──────────────────────────────
-find_python() {
-    for candidate in python3.12 python3.11 python3.10 python3.9 python3; do
-        py=$(command -v "$candidate" 2>/dev/null) || continue
-        ver=$("$py" -c "import sys; print(sys.version_info >= (3,9))" 2>/dev/null)
-        if [[ "$ver" == "True" ]]; then
-            echo "$py"
-            return 0
-        fi
-    done
-    return 1
+# ── Find Python 3.9+ ────────────────────────────────────────
+PYTHON=""
+for candidate in python3.12 python3.11 python3.10 python3.9 python3; do
+    py=$(command -v "$candidate" 2>/dev/null) || continue
+    ok=$("$py" -c "import sys; print(sys.version_info >= (3,9))" 2>/dev/null)
+    [[ "$ok" == "True" ]] && { PYTHON="$py"; break; }
+done
+
+[[ -z "$PYTHON" ]] && { echo "Error: Python 3.9+ not found."; exit 1; }
+echo "  Python : $($PYTHON --version)"
+
+# ── Install rich ─────────────────────────────────────────────
+"$PYTHON" -c "import rich" 2>/dev/null || {
+    echo "  Installing rich..."
+    "$PYTHON" -m pip install --quiet rich
 }
+echo "  rich   : ok"
 
-PYTHON=$(find_python) || {
-    echo "Error: Python 3.9+ not found. Please install Python 3.9 or newer."
-    exit 1
-}
-echo "Using Python: $PYTHON ($($PYTHON --version))"
-
-# ── Install rich if missing ─────────────────────────────────
-if ! "$PYTHON" -c "import rich" 2>/dev/null; then
-    echo "Installing rich..."
-    "$PYTHON" -m pip install --quiet rich || {
-        echo "Error: Could not install 'rich'. Try: $PYTHON -m pip install rich"
-        exit 1
-    }
-fi
-echo "Dependencies: OK"
-
-# ── Create install dir ──────────────────────────────────────
-mkdir -p "$INSTALL_DIR"
-
-# ── Write wrapper script ────────────────────────────────────
-WRAPPER="$INSTALL_DIR/claude-usage"
-cat > "$WRAPPER" <<EOF
+# ── Write wrapper ────────────────────────────────────────────
+mkdir -p "$BIN"
+cat > "$BIN/claude-usage" <<EOF
 #!/bin/bash
 exec "$PYTHON" "$SCRIPT_DIR/claude_usage_tracker.py" "\$@"
 EOF
-chmod +x "$WRAPPER"
-echo "Installed: $WRAPPER"
+chmod +x "$BIN/claude-usage"
+echo "  binary : $BIN/claude-usage"
 
-# ── Check PATH ──────────────────────────────────────────────
-if [[ ":$PATH:" != *":$INSTALL_DIR:"* ]]; then
-    echo
-    echo "NOTE: $INSTALL_DIR is not in your PATH."
-    echo "Add this line to your ~/.bashrc or ~/.zshrc:"
-    echo
-    echo "  export PATH=\"\$HOME/.local/bin:\$PATH\""
-    echo
-    echo "Then run: source ~/.bashrc"
-fi
+# ── Add to PATH in shell configs ─────────────────────────────
+add_path_line='export PATH="$HOME/.local/bin:$PATH"'
+for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
+    [[ -f "$rc" ]] || continue
+    grep -q '.local/bin' "$rc" && continue
+    echo "" >> "$rc"
+    echo "# claude-usage-tracker" >> "$rc"
+    echo "$add_path_line" >> "$rc"
+    echo "  PATH   : added to $rc"
+done
 
-echo
-echo "Installation complete!"
-echo "Run: claude-usage"
-echo "     claude-usage --daily"
-echo "     claude-usage --watch 30"
+# Also export for the current shell session
+export PATH="$BIN:$PATH"
+
+echo ""
+echo "Done! Run: claude-usage"
+echo "          claude-usage --daily"
+echo "          claude-usage --watch 30"
